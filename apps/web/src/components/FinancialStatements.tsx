@@ -21,13 +21,17 @@ const statements: {
       ["grossProfit", "Gross profit"],
       ["researchAndDevelopment", "Research & development"],
       ["sellingGeneralAndAdministrative", "Selling, general & administrative"],
+      ["depreciation", "Depreciation"],
+      ["depreciationAndAmortization", "Depreciation & amortization"],
       ["operatingExpenses", "Operating expenses"],
       ["operatingIncome", "Operating income"],
       ["interestExpense", "Interest expense"],
       ["incomeBeforeTax", "Income before tax"],
       ["incomeTaxExpense", "Income tax expense"],
+      ["eps", "Basic EPS"],
+      ["epsDiluted", "Diluted EPS"],
       ["netIncome", "Net income"],
-    ],
+      ],
   },
   {
     type: "balance-sheet",
@@ -41,9 +45,14 @@ const statements: {
       ["totalAssets", "Total assets"],
       ["currentAccountsPayable", "Accounts payable"],
       ["totalCurrentLiabilities", "Current liabilities"],
+      ["shortTermDebt", "Short-term debt"],
+      ["longTermDebt", "Long-term debt"],
       ["shortLongTermDebtTotal", "Total debt"],
       ["totalLiabilities", "Total liabilities"],
+      ["preferredStock", "Preferred stock"],
+      ["treasuryStock", "Treasury stock"],
       ["retainedEarnings", "Retained earnings"],
+      ["commonStockSharesOutstanding", "Common shares outstanding (millions)"],
       ["totalShareholderEquity", "Shareholders’ equity"],
     ],
   },
@@ -57,7 +66,12 @@ const statements: {
       ["changeInInventory", "Change in inventory"],
       ["operatingCashflow", "Operating cash flow"],
       ["capitalExpenditures", "Capital expenditures"],
+      ["assetSales", "Proceeds from sale of property & equipment"],
       ["cashflowFromInvestment", "Investing cash flow"],
+      ["netDebtIssuance", "Net debt issuance"],
+      ["debtProceeds", "Net long-term debt & capital securities proceeds"],
+      ["shortDebtRepayment", "Short-term debt proceeds / repayments"],
+      ["stockIssued", "Common stock issued"],
       ["cashflowFromFinancing", "Financing cash flow"],
       ["dividendPayout", "Dividends paid"],
       ["paymentsForRepurchaseOfCommonStock", "Common stock repurchases"],
@@ -70,9 +84,16 @@ const numberFormat = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
   minimumFractionDigits: 1,
 });
-function amount(value: number | null | undefined) {
+const perShareFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+
+function amount(key: string, value: number | null | undefined) {
   if (value == null) return "—";
-  const formatted = numberFormat.format(Math.abs(value) / 1_000_000);
+  const formatted = key === "eps" || key === "epsDiluted"
+    ? perShareFormat.format(Math.abs(value))
+    : numberFormat.format(Math.abs(value) / 1_000_000);
   return value < 0 ? `(${formatted})` : formatted;
 }
 
@@ -120,7 +141,11 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
     return () => controller.abort();
   }, [symbol, active, data, retry]);
 
-  const reports = data?.[period].slice(0, 5) ?? [];
+  const reports =
+    data?.[period].slice(0, period === "annualReports" ? 10 : 5) ?? [];
+  const visibleMetrics = statement.metrics.filter(([key]) =>
+    reports.some((report) => report.values[key] != null),
+  );
   function selectTab(type: FinancialStatementType) {
     setActive(type);
     setError(null);
@@ -222,10 +247,13 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
             available for {symbol}.
           </StatusMessage>
         )}
-        {!loading && !error && reports.length > 0 && (
+        {!loading && !error && reports.length > 0 && !visibleMetrics.length && (
+          <StatusMessage>No statement values are available for {symbol}.</StatusMessage>
+        )}
+        {!loading && !error && visibleMetrics.length > 0 && (
           <>
             <p className="statement-note">
-              Amounts in millions of the reported currency. Parentheses indicate
+              Amounts in millions except per-share figures. Parentheses indicate
               negative values; — means unavailable.
             </p>
             <div
@@ -238,7 +266,7 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
                 <caption className="sr-only">
                   {symbol} {statement.label}, latest {reports.length}{" "}
                   {period === "annualReports" ? "annual" : "quarterly"} periods.
-                  Amounts in millions.
+                  Amounts in millions except per-share figures.
                 </caption>
                 <thead>
                   <tr>
@@ -252,12 +280,12 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {statement.metrics.map(([key, label]) => (
+                  {visibleMetrics.map(([key, label]) => (
                     <tr key={key}>
                       <th scope="row">{label}</th>
                       {reports.map((report) => (
                         <td key={report.fiscalDateEnding}>
-                          {amount(report.values[key])}
+                          {amount(key, report.values[key])}
                         </td>
                       ))}
                     </tr>
