@@ -1,4 +1,5 @@
 import { mapFinancialValues } from "../shared/financial-statements.js";
+import { ProviderHttpError } from "../shared/request.js";
 import {
   financialModelingPrepFinancialStatementSchema,
   type FinancialModelingPrepFinancialReport,
@@ -27,11 +28,14 @@ const statementFields: Record<
     grossProfit: "grossProfit",
     researchAndDevelopment: "researchAndDevelopmentExpenses",
     sellingGeneralAndAdministrative: "sellingGeneralAndAdministrativeExpenses",
+    depreciationAndAmortization: "depreciationAndAmortization",
     operatingExpenses: "operatingExpenses",
     operatingIncome: "operatingIncome",
     ebitda: "ebitda",
     interestExpense: "interestExpense",
     incomeBeforeTax: "incomeBeforeTax",
+    eps: "eps",
+    epsDiluted: "epsDiluted",
     incomeTaxExpense: "incomeTaxExpense",
     netIncome: "netIncome",
   },
@@ -44,8 +48,12 @@ const statementFields: Record<
     totalAssets: "totalAssets",
     currentAccountsPayable: "accountPayables",
     totalCurrentLiabilities: "totalCurrentLiabilities",
+    shortTermDebt: "shortTermDebt",
+    longTermDebt: "longTermDebt",
     shortLongTermDebtTotal: "totalDebt",
     totalLiabilities: "totalLiabilities",
+    preferredStock: "preferredStock",
+    treasuryStock: "treasuryStock",
     retainedEarnings: "retainedEarnings",
     totalShareholderEquity: "totalStockholdersEquity",
   },
@@ -57,6 +65,9 @@ const statementFields: Record<
     operatingCashflow: "operatingCashFlow",
     capitalExpenditures: "capitalExpenditure",
     cashflowFromInvestment: "netCashProvidedByInvestingActivities",
+    netDebtIssuance: "netDebtIssuance",
+    stockIssued: "commonStockIssued",
+    assetSales: "salesOfPropertyPlantAndEquipment",
     cashflowFromFinancing: "netCashProvidedByFinancingActivities",
     dividendPayout: "netDividendsPaid",
     paymentsForRepurchaseOfCommonStock: "commonStockRepurchased",
@@ -70,11 +81,11 @@ export async function fetchFinancialStatement(
   type: FinancialStatementType,
 ): Promise<FinancialStatement | null> {
   const normalizedSymbol = symbol.trim().toUpperCase();
-  async function reports(period: string): Promise<FinancialReport[]> {
+  async function reports(period: string, limit: string): Promise<FinancialReport[]> {
     const body = await request(paths[type], {
       symbol: normalizedSymbol,
       period,
-      limit: "5",
+      limit,
     });
     const parsed =
       financialModelingPrepFinancialStatementSchema.safeParse(body);
@@ -86,8 +97,13 @@ export async function fetchFinancialStatement(
       .sort(newestFirst);
   }
   const [annualReports, quarterlyReports] = await Promise.all([
-    reports("annual"),
-    reports("quarter"),
+    reports("annual", "10").catch((error: unknown) => {
+      // Some FMP plans allow only five annual reports.
+      if (error instanceof ProviderHttpError && error.status === 402)
+        return reports("annual", "5");
+      throw error;
+    }),
+    reports("quarter", "5"),
   ]);
   if (!annualReports.length && !quarterlyReports.length) return null;
   return { symbol: normalizedSymbol, annualReports, quarterlyReports };
