@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type {
   FinancialStatement,
   FinancialStatementType,
@@ -97,10 +97,21 @@ function amount(key: string, value: number | null | undefined) {
   return value < 0 ? `(${formatted})` : formatted;
 }
 
-export function FinancialStatements({ symbol }: { symbol: string }) {
+const tabs = [{ type: "overview", label: "Overview" }, ...statements] as const;
+type CompanyTab = (typeof tabs)[number]["type"];
+
+export function FinancialStatements({
+  symbol,
+  overviewLoading,
+  children,
+}: {
+  symbol: string;
+  overviewLoading: boolean;
+  children: ReactNode;
+}) {
   const provider = useSelectedProvider();
   const [active, setActive] =
-    useState<FinancialStatementType>("income-statement");
+    useState<CompanyTab>("overview");
   const [period, setPeriod] = useState<"annualReports" | "quarterlyReports">(
     "annualReports",
   );
@@ -108,12 +119,13 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
     Partial<Record<FinancialStatementType, FinancialStatement>>
   >({});
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
-  const statement = statements.find((item) => item.type === active)!;
-  const data = cache[active];
+  const statement = statements.find((item) => item.type === active);
+  const data = active === "overview" ? undefined : cache[active];
 
   useEffect(() => {
+    if (active === "overview") return;
     if (data) {
       setLoading(false);
       setError(null);
@@ -143,26 +155,27 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
 
   const reports =
     data?.[period].slice(0, period === "annualReports" ? 10 : 5) ?? [];
-  const visibleMetrics = statement.metrics.filter(([key]) =>
+  const visibleMetrics = statement?.metrics.filter(([key]) =>
     reports.some((report) => report.values[key] != null),
-  );
-  function selectTab(type: FinancialStatementType) {
+  ) ?? [];
+  function selectTab(type: CompanyTab) {
+    if (type === active) return;
     setActive(type);
     setError(null);
-    setLoading(!cache[type]);
+    setLoading(type !== "overview" && !cache[type]);
   }
 
   return (
     <section
       className="financial-statements"
-      aria-label={`${symbol} financial statements`}
+      aria-label={`${symbol} company information`}
     >
       <div
         className="statement-tabs"
         role="tablist"
-        aria-label="Financial statements"
+        aria-label="Company information"
       >
-        {statements.map((item, index) => (
+        {tabs.map((item, index) => (
           <button
             key={item.type}
             id={`tab-${item.type}`}
@@ -175,15 +188,15 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
             onKeyDown={(event) => {
               let next: number;
               if (event.key === "ArrowRight")
-                next = (index + 1) % statements.length;
+                next = (index + 1) % tabs.length;
               else if (event.key === "ArrowLeft")
-                next = (index + statements.length - 1) % statements.length;
+                next = (index + tabs.length - 1) % tabs.length;
               else if (event.key === "Home") next = 0;
-              else if (event.key === "End") next = statements.length - 1;
+              else if (event.key === "End") next = tabs.length - 1;
               else return;
               event.preventDefault();
-              selectTab(statements[next].type);
-              document.getElementById(`tab-${statements[next].type}`)?.focus();
+              selectTab(tabs[next].type);
+              document.getElementById(`tab-${tabs[next].type}`)?.focus();
             }}
           >
             {item.label}
@@ -195,120 +208,124 @@ export function FinancialStatements({ symbol }: { symbol: string }) {
         id={`panel-${active}`}
         aria-labelledby={`tab-${active}`}
         tabIndex={0}
-        aria-busy={loading}
+        aria-busy={statement ? loading : overviewLoading}
       >
-        <header className="statement-header">
-          <div>
-            <p className="eyebrow">{symbol} · Financials</p>
-            <h2>{statement.label}</h2>
-          </div>
-          <div
-            className="period-toggle"
-            role="group"
-            aria-label="Reporting period"
-          >
-            <button
-              type="button"
-              aria-pressed={period === "annualReports"}
-              onClick={() => setPeriod("annualReports")}
-            >
-              Annual
-            </button>
-            <button
-              type="button"
-              aria-pressed={period === "quarterlyReports"}
-              onClick={() => setPeriod("quarterlyReports")}
-            >
-              Quarterly
-            </button>
-          </div>
-        </header>
-        {loading && (
-          <div className="overview-loading" role="status">
-            <span className="spinner" />
-            Loading {statement.label.toLowerCase()}…
-          </div>
-        )}
-        {!loading && error && (
+        {statement ? (
           <>
-            <StatusMessage tone="error">{error}</StatusMessage>
-            <button
-              className="statement-retry"
-              type="button"
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              Retry
-            </button>
-          </>
-        )}
-        {!loading && !error && reports.length === 0 && (
-          <StatusMessage>
-            No {period === "annualReports" ? "annual" : "quarterly"} reports are
-            available for {symbol}.
-          </StatusMessage>
-        )}
-        {!loading && !error && reports.length > 0 && !visibleMetrics.length && (
-          <StatusMessage>No statement values are available for {symbol}.</StatusMessage>
-        )}
-        {!loading && !error && visibleMetrics.length > 0 && (
-          <>
-            <p className="statement-note">
-              Amounts in millions except per-share figures. Parentheses indicate
-              negative values; — means unavailable.
-            </p>
-            <div
-              className="statement-table-wrap"
-              tabIndex={0}
-              role="region"
-              aria-label="Financial report comparison"
-            >
-              <table className="statement-table">
-                <caption className="sr-only">
-                  {symbol} {statement.label}, latest {reports.length}{" "}
-                  {period === "annualReports" ? "annual" : "quarterly"} periods.
-                  Amounts in millions except per-share figures.
-                </caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Fiscal period ending</th>
-                    {reports.map((report) => (
-                      <th scope="col" key={report.fiscalDateEnding}>
-                        {report.fiscalDateEnding}
-                        <span>{report.reportedCurrency}</span>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleMetrics.map(([key, label]) => (
-                    <tr key={key}>
-                      <th scope="row">{label}</th>
-                      {reports.map((report) => (
-                        <td key={report.fiscalDateEnding}>
-                          {amount(key, report.values[key])}
-                        </td>
+            <header className="statement-header">
+              <div>
+                <p className="eyebrow">{symbol} · Financials</p>
+                <h2>{statement.label}</h2>
+              </div>
+              <div
+                className="period-toggle"
+                role="group"
+                aria-label="Reporting period"
+              >
+                <button
+                  type="button"
+                  aria-pressed={period === "annualReports"}
+                  onClick={() => setPeriod("annualReports")}
+                >
+                  Annual
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={period === "quarterlyReports"}
+                  onClick={() => setPeriod("quarterlyReports")}
+                >
+                  Quarterly
+                </button>
+              </div>
+            </header>
+            {loading && (
+              <div className="overview-loading" role="status">
+                <span className="spinner" />
+                Loading {statement.label.toLowerCase()}…
+              </div>
+            )}
+            {!loading && error && (
+              <>
+                <StatusMessage tone="error">{error}</StatusMessage>
+                <button
+                  className="statement-retry"
+                  type="button"
+                  onClick={() => setRetry((value) => value + 1)}
+                >
+                  Retry
+                </button>
+              </>
+            )}
+            {!loading && !error && reports.length === 0 && (
+              <StatusMessage>
+                No {period === "annualReports" ? "annual" : "quarterly"} reports are
+                available for {symbol}.
+              </StatusMessage>
+            )}
+            {!loading && !error && reports.length > 0 && !visibleMetrics.length && (
+              <StatusMessage>No statement values are available for {symbol}.</StatusMessage>
+            )}
+            {!loading && !error && visibleMetrics.length > 0 && (
+              <>
+                <p className="statement-note">
+                  Amounts in millions except per-share figures. Parentheses indicate
+                  negative values; — means unavailable.
+                </p>
+                <div
+                  className="statement-table-wrap"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Financial report comparison"
+                >
+                  <table className="statement-table">
+                    <caption className="sr-only">
+                      {symbol} {statement.label}, latest {reports.length}{" "}
+                      {period === "annualReports" ? "annual" : "quarterly"} periods.
+                      Amounts in millions except per-share figures.
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Fiscal period ending</th>
+                        {reports.map((report) => (
+                          <th scope="col" key={report.fiscalDateEnding}>
+                            {report.fiscalDateEnding}
+                            <span>{report.reportedCurrency}</span>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visibleMetrics.map(([key, label]) => (
+                        <tr key={key}>
+                          <th scope="row">{label}</th>
+                          {reports.map((report) => (
+                            <td key={report.fiscalDateEnding}>
+                              {amount(key, report.values[key])}
+                            </td>
+                          ))}
+                        </tr>
                       ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="statement-note">
-              Source: {provider === "financial-modeling-prep" ? "Financial Modeling Prep" : "Alpha Vantage"} · Latest {reports.length} reported periods
-            </p>
-            <details className="statement-guide" key={active}>
-              <summary>How to read this {statement.label.toLowerCase()}{active === "cash-flow" ? " statement" : ""}</summary>
-              <dl>
-                {visibleMetrics.map(([key, label, explanation]) => (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>{explanation}</dd>
-                  </div>
-                ))}
-              </dl>
-            </details>
+                    </tbody>
+                  </table>
+                </div>
+                <p className="statement-note">
+                  Source: {provider === "financial-modeling-prep" ? "Financial Modeling Prep" : "Alpha Vantage"} · Latest {reports.length} reported periods
+                </p>
+                <details className="statement-guide" key={active}>
+                  <summary>How to read this {statement.label.toLowerCase()}{active === "cash-flow" ? " statement" : ""}</summary>
+                  <dl>
+                    {visibleMetrics.map(([key, label, explanation]) => (
+                      <div key={key}>
+                        <dt>{label}</dt>
+                        <dd>{explanation}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </details>
+              </>
+            )}
           </>
-        )}
+        ) : children}
       </div>
     </section>
   );

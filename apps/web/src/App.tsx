@@ -88,6 +88,7 @@ export function App() {
 
   return <main><div className="page-shell">
     <header className="site-header"><a className="brand" href="/" aria-label="Financial Dashboard home"><span className="brand-mark" aria-hidden="true"><span /><span /><span /></span>Financial Dashboard</a>
+      <SearchBox activeIndex={activeIndex} error={searchError} isLoading={isSearching} onActiveIndexChange={setActiveIndex} onQueryChange={handleQueryChange} onSearch={handleSearch} onSelect={handleSelect} query={query} results={results} searched={searched} />
       <div className="client-selector">
         <label htmlFor="market-data-provider">API client</label>
         <select id="market-data-provider" value={provider} onChange={(event) => {
@@ -100,14 +101,18 @@ export function App() {
         </select>
       </div>
     </header>
-    <section className="hero" aria-labelledby="page-title">
-      <SearchBox activeIndex={activeIndex} error={searchError} isLoading={isSearching} onActiveIndexChange={setActiveIndex} onQueryChange={handleQueryChange} onSearch={handleSearch} onSelect={handleSelect} query={query} results={results} searched={searched} />
-    </section>
     <section className="overview-region" aria-live="polite">
-      {isLoadingOverview && <div className="overview-loading"><span className="spinner" /> Loading {selectedCompany?.symbol}…</div>}
-      {overviewError && <StatusMessage tone="error">{overviewError}</StatusMessage>}
-      {!isLoadingOverview && !overviewError && overview && <CompanyOverviewCard overview={overview} />}
-      {selectedCompany && <FinancialStatements key={`${provider}:${selectedCompany.symbol}`} symbol={selectedCompany.symbol} />}
+      {selectedCompany && (
+        <FinancialStatements
+          key={`${provider}:${selectedCompany.symbol}`}
+          symbol={selectedCompany.symbol}
+          overviewLoading={isLoadingOverview}
+        >
+          {isLoadingOverview && <div className="overview-loading"><span className="spinner" /> Loading {selectedCompany.symbol}…</div>}
+          {overviewError && <StatusMessage tone="error">{overviewError}</StatusMessage>}
+          {overview && <CompanyOverviewCard overview={overview} />}
+        </FinancialStatements>
+      )}
     </section>
   </div></main>;
 }
