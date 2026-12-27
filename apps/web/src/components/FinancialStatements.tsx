@@ -1,3 +1,4 @@
+import { CalculatedMetrics } from "./CalculatedMetrics";
 import { type ReactNode, useEffect, useState } from "react";
 import type {
   FinancialStatement,
@@ -97,7 +98,7 @@ function amount(key: string, value: number | null | undefined) {
   return value < 0 ? `(${formatted})` : formatted;
 }
 
-const tabs = [{ type: "overview", label: "Overview" }, ...statements] as const;
+const tabs = [{ type: "overview", label: "Overview" }, ...statements, { type: "metrics", label: "Calculated metrics" }] as const;
 type CompanyTab = (typeof tabs)[number]["type"];
 
 export function FinancialStatements({
@@ -122,36 +123,39 @@ export function FinancialStatements({
   const [loading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
   const statement = statements.find((item) => item.type === active);
-  const data = active === "overview" ? undefined : cache[active];
+  const data = statement && cache[statement.type];
+  const metrics = active === "metrics";
+  const label = metrics ? "Calculated metrics" : statement?.label;
 
   useEffect(() => {
     if (active === "overview") return;
-    if (data) {
-      setLoading(false);
-      setError(null);
-      return;
-    }
+    const required = active === "metrics" ? statements.map(item => item.type) : [active];
+    const missing = required.filter(type => !cache[type]);
+    if (!missing.length || error) return;
     const controller = new AbortController();
     setLoading(true);
-    setError(null);
-    fetchFinancialStatement(symbol, active, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted)
-          setCache((previous) => ({ ...previous, [active]: result }));
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            reason instanceof ApiError
-              ? reason.message
-              : "We couldn't load this statement. Please try again.",
-          );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+    Promise.allSettled(missing.map(type =>
+      fetchFinancialStatement(symbol, type, controller.signal)
+    )).then(results => {
+      if (controller.signal.aborted) return;
+      const loaded: typeof cache = {};
+      const failed: string[] = [];
+      results.forEach((result, index) => {
+        const type = missing[index];
+        if (result.status === "fulfilled") loaded[type] = result.value;
+        else failed.push(statements.find(item => item.type === type)!.label);
       });
+      if (failed.length) {
+        const failure = results.find(result => result.status === "rejected");
+        setError(!metrics && failure?.reason instanceof ApiError
+          ? failure.reason.message
+          : `Could not load ${failed.join(", ")}. Please try again.`);
+      }
+      setCache(previous => ({ ...previous, ...loaded }));
+      setLoading(false);
+    });
     return () => controller.abort();
-  }, [symbol, active, data, retry]);
+  }, [symbol, active, cache, error, metrics, retry]);
 
   const reports =
     data?.[period].slice(0, period === "annualReports" ? 10 : 5) ?? [];
@@ -162,7 +166,7 @@ export function FinancialStatements({
     if (type === active) return;
     setActive(type);
     setError(null);
-    setLoading(type !== "overview" && !cache[type]);
+    setLoading(type === "metrics" ? statements.some(item => !cache[item.type]) : type !== "overview" && !cache[type]);
   }
 
   return (
@@ -208,14 +212,14 @@ export function FinancialStatements({
         id={`panel-${active}`}
         aria-labelledby={`tab-${active}`}
         tabIndex={0}
-        aria-busy={statement ? loading : overviewLoading}
+        aria-busy={label ? loading : overviewLoading}
       >
-        {statement ? (
+        {label ? (
           <>
             <header className="statement-header">
               <div>
                 <p className="eyebrow">{symbol} · Financials</p>
-                <h2>{statement.label}</h2>
+                <h2>{label}</h2>
               </div>
               <div
                 className="period-toggle"
@@ -241,7 +245,7 @@ export function FinancialStatements({
             {loading && (
               <div className="overview-loading" role="status">
                 <span className="spinner" />
-                Loading {statement.label.toLowerCase()}…
+                Loading {label.toLowerCase()}…
               </div>
             )}
             {!loading && error && (
@@ -250,13 +254,16 @@ export function FinancialStatements({
                 <button
                   className="statement-retry"
                   type="button"
-                  onClick={() => setRetry((value) => value + 1)}
+                  onClick={() => { setError(null); setLoading(true); setRetry(value => value + 1); }}
                 >
                   Retry
                 </button>
               </>
             )}
-            {!loading && !error && reports.length === 0 && (
+            {metrics && !loading && Object.keys(cache).length > 0 && (
+              <CalculatedMetrics cache={cache} period={period} />
+            )}
+            {statement && !loading && !error && reports.length === 0 && (
               <StatusMessage>
                 No {period === "annualReports" ? "annual" : "quarterly"} reports are
                 available for {symbol}.
@@ -265,7 +272,7 @@ export function FinancialStatements({
             {!loading && !error && reports.length > 0 && !visibleMetrics.length && (
               <StatusMessage>No statement values are available for {symbol}.</StatusMessage>
             )}
-            {!loading && !error && visibleMetrics.length > 0 && (
+            {statement && !loading && !error && visibleMetrics.length > 0 && (
               <>
                 <p className="statement-note">
                   Amounts in millions except per-share figures. Parentheses indicate

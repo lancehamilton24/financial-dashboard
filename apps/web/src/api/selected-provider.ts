@@ -7,7 +7,7 @@ let provider: MarketDataProvider = "financial-modeling-prep";
 
 try {
   const saved = localStorage.getItem(storageKey);
-  if (saved === "alpha-vantage" || saved === "financial-modeling-prep")
+  if (saved === "financial-modeling-prep")
     provider = saved;
 } catch {
   // The selection still works when browser storage is unavailable.
@@ -18,6 +18,7 @@ export function getSelectedProvider(): MarketDataProvider {
 }
 
 export function setSelectedProvider(value: MarketDataProvider) {
+  if (value !== "financial-modeling-prep") return;
   provider = value;
   try {
     localStorage.setItem(storageKey, value);

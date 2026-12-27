@@ -96,7 +96,7 @@ export function App() {
           overviewRequest.current?.abort();
           setSelectedProvider(event.target.value as typeof provider);
         }}>
-          <option value="alpha-vantage">Alpha Vantage</option>
+          <option value="alpha-vantage" disabled>Alpha Vantage</option>
           <option value="financial-modeling-prep">Financial Modeling Prep</option>
         </select>
       </div>
