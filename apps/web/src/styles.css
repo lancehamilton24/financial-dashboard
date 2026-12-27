@@ -94,3 +94,8 @@ h1 { max-width: 720px; margin: 0 auto; color: #13241c; font-size: clamp(2.35rem,
   .site-header .search { order: 0; flex: none; }
   .client-selector select { width: 100%; }
 }
+.client-selector option:disabled { color: #89918d; }
+.metric-group { margin-top: 20px; border-top: 1px solid #dce4dc; }
+.metric-group > summary { padding: 20px 0; color: #193b2a; font-size: 1.1rem; font-weight: 650; cursor: pointer; }
+.metric-group .statement-table tbody tr:last-child > * { font-weight: 500; }
+.metric-group .statement-guide { border: 0; font-size: .9rem; }
